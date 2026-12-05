@@ -1,0 +1,1 @@
+Pulsik voice: Silero TTS v5.6 Russian, xenia, pitch shifted +4.5 semitones. Synthetic character voice, not an actual child recording. Silero model license CC BY-NC 4.0: https://github.com/snakers4/silero-models .
