@@ -1,0 +1,73 @@
+name: Retrieve authentic product photos
+on:
+  push:
+    paths:
+      - '.github/workflows/retrieve-product-photos.yml'
+permissions:
+  contents: write
+jobs:
+  photos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Discover manufacturer photo sequences and save originals
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, re, concurrent.futures, pathlib
+          from PIL import Image, ImageChops
+          from io import BytesIO
+          assets=pathlib.Path('assets/products')
+          assets.mkdir(parents=True,exist_ok=True)
+          def fetch(url):
+              try:
+                  req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0','Referer':'https://csmedica.ru/'})
+                  with urllib.request.urlopen(req,timeout=12) as res: return res.read(8000000)
+              except Exception: return None
+          def save(data, name):
+              try:
+                  im=Image.open(BytesIO(data)).convert('RGBA')
+                  if min(im.size)<200: return False
+                  # Preserve authentic product pixels; trim only plain white or transparent background.
+                  bg=Image.new('RGBA',im.size,'white')
+                  bg.alpha_composite(im)
+                  rgb=bg.convert('RGB')
+                  diff=ImageChops.difference(rgb,Image.new('RGB',rgb.size,'white')).convert('L').point(lambda x:255 if x>22 else 0)
+                  box=diff.getbbox()
+                  if box:
+                      x,y,r,b=box; pad=round(max(r-x,b-y)*.06); rgb=rgb.crop((max(0,x-pad),max(0,y-pad),min(rgb.width,r+pad),min(rgb.height,b+pad)))
+                  rgb.thumbnail((1050,1050))
+                  rgb.save(assets/name,'WEBP',quality=92)
+                  print('SAVED',name,im.size,rgb.size)
+                  return True
+              except Exception as e: print('INVALID',name,str(e));return False
+          m='https://csmedica.ru/upload/medialibrary/72d/M2-Basic-_black_.3d.100.0.jpg'
+          j='https://omron.csmedica.ru/upload/iblock/894/95168_JR_CS-562-G_1000-X-1000_001.png'
+          for url,name in [(m,'m2.webp'),(j,'junior.webp')]:
+              data=fetch(url)
+              if not data or not save(data,name): raise RuntimeError('Original unavailable '+name)
+          # Check adjacent manufacturer 3D images. Never invent or mirror missing views.
+          candidates=[]
+          for i in range(1,36):
+              candidates.append(('m2',i,m.replace('.100.0.jpg','.100.'+str(i)+'.jpg')))
+          for i in range(2,25):
+              candidates.append(('junior',i,j.replace('_001.png','_'+str(i).zfill(3)+'.png')))
+          def test(t):
+              kind,i,url=t
+              data=fetch(url)
+              if data: return kind,i,data
+          with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+              for result in ex.map(test,candidates):
+                  if result:
+                      kind,i,data=result
+                      save(data,kind+'-'+str(i).zfill(2)+'.webp')
+          print('PRODUCT_FILES',','.join(sorted(p.name for p in assets.glob('*.webp'))))
+          PY
+      - name: Commit authentic artwork
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/products
+          git commit -m "Store original manufacturer product photography locally"
+          git push
