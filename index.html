@@ -2547,25 +2547,34 @@ async function start(){
  function select(i){if(!data[i])return;selected=i;const d=data[i];root.dataset.stage=String(i);root.style.setProperty('--cjm-stage-color','#'+d[7].toString(16).padStart(6,'0'));document.getElementById('cjm3d-project').textContent=d[1];document.getElementById('cjm3d-title').textContent=d[0];document.getElementById('cjm3d-desc').textContent=d[2];document.getElementById('cjm3d-link').href='#'+d[4];const chips=document.getElementById('cjm3d-chips');chips.replaceChildren(...d[3].map(s=>{const el=document.createElement('span');el.textContent=s;return el}));root.querySelectorAll('[data-cjm-stage]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.cjmStage)===i)));stations.forEach((s,j)=>{s.halo.visible=j===i});autoElapsed=0;demoProgress.style.width='0%';moveActor(i);modeUI()}
  root.addEventListener('click',e=>{const b=e.target.closest('[data-cjm-stage]');if(b){stopDemo();select(Number(b.dataset.cjmStage));return}const c=e.target.closest('[data-cjm-camera]');if(!c)return;stopDemo();switch(c.dataset.cjmCamera){case 'reset':reset(false);break;case 'top':reset(true);break;case 'plus':zoom(.82);break;case 'minus':zoom(1.22);break}});
  function zoom(f){const v=camera.position.clone().sub(controls.target);v.setLength(T.MathUtils.clamp(v.length()*f,controls.minDistance,controls.maxDistance));camera.position.copy(controls.target).add(v);controls.update()}
+ // A fixed three-quarter overview: the actor and the whole journey remain in view.
  function reset(top){
-  // Frame the complete platform, all six stations and the actor's highest pose.
-  // Elevation 49 degrees, shallow azimuth preserves the readable two-row route.
-  const elevation=(top?89:49)*Math.PI/180,azimuth=(top?0:12)*Math.PI/180;
-  const dir=new T.Vector3(Math.sin(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.cos(azimuth)*Math.cos(elevation));
-  const right=new T.Vector3().crossVectors(new T.Vector3(0,1,0),dir).normalize(),up=new T.Vector3().crossVectors(dir,right).normalize();
-  const target=new T.Vector3(0,.55,0);
-  const ty=Math.tan(T.MathUtils.degToRad(camera.fov/2)),tx=ty*camera.aspect;
-  const marginX=camera.aspect<.9?.87:.91,marginY=.75;
-  let distance=0;
-  for(const x of [-7.75,7.75])for(const y of [-.65,2.95])for(const z of [-4.78,4.78]){
-   const p=new T.Vector3(x,y,z).sub(target);
-   const depth=p.dot(dir);
-   distance=Math.max(distance,depth+Math.abs(p.dot(right))/(tx*marginX),depth+Math.abs(p.dot(up))/(ty*marginY));
-  }
-  distance=Math.max(12,distance+.35);
-  const damping=controls.enableDamping;controls.enableDamping=false;controls.update();
-  controls.target.copy(target);camera.position.copy(target).addScaledVector(dir,distance);
-  camera.far=Math.max(140,distance+100);camera.updateProjectionMatrix();controls.maxDistance=Math.max(44,distance+12);controls.update();controls.enableDamping=damping;
+   const narrow=camera.aspect<.95;
+   const elevation=(top?89:narrow?48:32)*Math.PI/180;
+   const azimuth=(top?0:narrow?26:42)*Math.PI/180;
+   const dir=new T.Vector3(Math.sin(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.cos(azimuth)*Math.cos(elevation));
+   const right=new T.Vector3().crossVectors(new T.Vector3(0,1,0),dir).normalize(),up=new T.Vector3().crossVectors(dir,right).normalize();
+   const target=new T.Vector3(0,.65,0);
+   const ty=Math.tan(T.MathUtils.degToRad(camera.fov/2)),tx=ty*camera.aspect;
+   // Fit the actual six stages, labels and walking path, not the empty upper corners of a box.
+   const bounds=[];
+   for(const p of pts){bounds.push(new T.Vector3(p.x,.20,p.z));bounds.push(new T.Vector3(p.x,2.50,p.z));}
+   for(const d of data){
+    for(let i=0;i<16;i++){const a=i*Math.PI/8;bounds.push(new T.Vector3(d[5]+1.5*Math.cos(a),.18,d[6]+1.5*Math.sin(a)))}
+    bounds.push(new T.Vector3(d[5],2.42,d[6]));
+   }
+   for(const x of [-6.9,6.9])for(const z of [-4.25,4.25])bounds.push(new T.Vector3(x,.12,z));
+   // Leave room for the label badges, toolbar and hint, but keep the scene prominent.
+   const marginX=narrow?.78:.91,marginY=narrow?.77:.83;
+   let distance=0;
+   for(const point of bounds){
+    const p=point.clone().sub(target),depth=p.dot(dir);
+    distance=Math.max(distance,depth+Math.abs(p.dot(right))/(tx*marginX),depth+Math.abs(p.dot(up))/(ty*marginY));
+   }
+   distance=Math.max(12,distance+.15);
+   const damping=controls.enableDamping;controls.enableDamping=false;controls.update();
+   controls.target.copy(target);camera.position.copy(target).addScaledVector(dir,distance);
+   camera.far=Math.max(140,distance+100);camera.updateProjectionMatrix();controls.minDistance=Math.max(8,distance*.68);controls.maxDistance=Math.max(44,distance+12);controls.update();controls.enableDamping=damping;
  }
  const ray=new T.Raycaster(),mouse=new T.Vector2();let down=null;const pointers=new Set();
  renderer.domElement.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);down=pointers.size===1?{x:e.clientX,y:e.clientY,id:e.pointerId}:null});
