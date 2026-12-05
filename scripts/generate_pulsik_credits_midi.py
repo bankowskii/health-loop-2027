@@ -112,24 +112,43 @@ with tempfile.TemporaryDirectory() as tmp:
     voice = pw.synthesize(np.ascontiguousarray(fcurve),np.ascontiguousarray(spectra),np.ascontiguousarray(noise),RATE,FRAME)
     voice = voice[:N]
     voice = voice*np.interp(np.arange(len(voice))/RATE,times,volume)
-    voice = normalize(np.pad(voice,(0,max(0,N-len(voice))))[:N]) * .38
+    voice = np.pad(voice,(0,max(0,N-len(voice))))[:N]
+    active = np.interp(np.arange(N)/RATE,times,volume) > .35
+    assert np.count_nonzero(active) > RATE*3, "Too little vocal activity"
+    assert np.all(np.isfinite(voice)), "Invalid vocal samples"
+    raw_rms = float(np.sqrt(np.mean(voice[active]**2)))
+    assert raw_rms > 1e-8, "Synthesized vocal is silent"
+    voice = normalize(voice) * .78
+    vocal_rms = float(np.sqrt(np.mean(voice[active]**2)))
+    print("Vocal active seconds:",np.count_nonzero(active)/RATE,"raw RMS:",raw_rms,"normalized RMS:",vocal_rms,flush=True)
 
     # Render the supplied multitrack MIDI with a General MIDI orchestral soundfont.
     backing = work / "backing.wav"
     soundfont = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
-    subprocess.run(["fluidsynth","-ni","-g","0.8","-r",str(RATE),"-F",str(backing),soundfont,str(midi_path)],check=True)
+    # Remove the dedicated guide melody from the instrumental mix.
+    # The vocal now takes the lead rather than doubling a loud MIDI instrument.
+    midi.instruments = [instrument for instrument in midi.instruments if instrument is not lead]
+    backing_midi = work / "backing.mid"
+    midi.write(str(backing_midi))
+    subprocess.run(["fluidsynth","-ni","-g","0.8","-r",str(RATE),"-F",str(backing),soundfont,str(backing_midi)],check=True)
     orchestral, sr = sf.read(backing,dtype="float64",always_2d=True)
     assert sr == RATE
-    music = normalize(np.pad(orchestral.mean(axis=1),(0,max(0,N-len(orchestral))))[:N])*.48
+    music = normalize(np.pad(orchestral.mean(axis=1),(0,max(0,N-len(orchestral))))[:N])
+    music_rms = float(np.sqrt(np.mean(music[active]**2)))
+    # Set accompaniment 16 dB below the vocal on active sung phrases.
+    gain = min(.16, vocal_rms * 10**(-16/20) / max(music_rms,1e-8))
+    music *= gain
+    actual_rms = float(np.sqrt(np.mean(music[active]**2)))
+    print("Voice-to-backing RMS difference (dB):",20*np.log10(vocal_rms/max(actual_rms,1e-8)),flush=True)
     mixed = voice + music
-    for delay,gain in ((.09,.075),(.17,.045)):
+    for delay,gain in ((.09,.035),(.17,.015)):
         n=round(delay*RATE)
         mixed[n:]+=voice[:-n]*gain
     mixed *= envelope(N,.09,.45)
     mixed = normalize(mixed)*.88
     wav=work/"credits.wav"
     sf.write(wav,mixed,RATE)
-    target=pathlib.Path("assets/audio/pulsik-credits-midi.mp3")
+    target=pathlib.Path("assets/audio/pulsik-credits-midi-v2.mp3")
     target.parent.mkdir(parents=True,exist_ok=True)
     subprocess.run(["ffmpeg","-v","error","-y","-i",str(wav),"-af","loudnorm=I=-16:TP=-1.5:LRA=7","-ar",str(RATE),"-ac","1","-c:a","libmp3lame","-b:a","128k",str(target)],check=True)
     assert target.stat().st_size>100000
