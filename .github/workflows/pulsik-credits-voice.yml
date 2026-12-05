@@ -1,10 +1,11 @@
-name: Generate Pulsik original credits song
+name: Generate Pulsik MIDI credits song
 on:
   workflow_dispatch:
   push:
     paths:
       - '.github/workflows/pulsik-credits-voice.yml'
-      - 'scripts/generate_pulsik_credits_v2.py'
+      - 'scripts/generate_pulsik_credits_midi.py'
+      - 'scripts/pulsik_credits_midi.gz.b64'
 permissions:
   contents: write
 jobs:
@@ -18,22 +19,22 @@ jobs:
           python-version: '3.11'
       - run: |
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install numpy soundfile omegaconf cython
+          python -m pip install numpy soundfile omegaconf cython pretty_midi
           python -m pip install pyworld
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg fluidsynth fluid-soundfont-gm
       - name: Generate smooth sung Xenia voice and backing track
         run: |
-          python -m py_compile scripts/generate_pulsik_credits_v2.py
-          python scripts/generate_pulsik_credits_v2.py
-          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 assets/audio/pulsik-credits-v2.mp3
+          python -m py_compile scripts/generate_pulsik_credits_midi.py
+          python scripts/generate_pulsik_credits_midi.py
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 assets/audio/pulsik-credits-midi.mp3
       - name: Publish new recording
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/audio/pulsik-credits-v2.mp3
+          git add assets/audio/pulsik-credits-midi.mp3
           if ! git diff --cached --quiet; then
-            git commit -m "Generate smooth original Pulsik credits song"
+            git commit -m "Generate Pulsik vocal performance from supplied MIDI"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
