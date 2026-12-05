@@ -26,10 +26,20 @@ html[data-hl-theme=dark] #hl-pulsik-tour .pt-host .pt-transcript{background:#102
 }
 @media(max-height:500px) and (orientation:landscape){#hl-pulsik-tour.is-pulsik-solo .pt-host .pt-transcript{max-height:38dvh;font-size:clamp(17px,3vw,24px);padding:8px 12px}#hl-pulsik-tour:not(.is-pulsik-solo) .pt-host .pt-transcript{font-size:17px}}
 @media(prefers-reduced-motion:reduce){#hl-pulsik-tour .pt-transcript .quote-char:not(.is-written){display:inline}}
+
+/* Keep the animated solo stage out of the scrollable layout. Only subtitles may scroll. */
+#hl-pulsik-tour.is-pulsik-solo .pt-body{overflow:hidden;min-height:0}
+#hl-pulsik-tour.is-pulsik-solo .pt-host{overflow:hidden;min-width:0;min-height:0;contain:layout paint;isolation:isolate;box-sizing:border-box}
+#hl-pulsik-tour.is-pulsik-solo .pt-host .pt-transcript{overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable both-edges;min-width:0;min-height:0;flex-shrink:1;overflow-anchor:none}
+#hl-pulsik-tour.is-pulsik-solo .pt-host .pt-mascot{min-height:0;min-width:0;flex-shrink:1}
+#hl-pulsik-tour.is-pulsik-solo .pt-host .pt-state{position:absolute;bottom:3px;left:12px;right:12px;line-height:1.2;pointer-events:none}
+#hl-pulsik-tour.is-pulsik-solo .pt-transcript .quote-char.is-caret::after{left:100%;margin-left:0;width:1px}
+@media(min-width:721px){#hl-pulsik-tour.is-pulsik-solo .pt-host{padding-block:clamp(12px,2.4vh,30px)}}
+@media(max-height:500px) and (orientation:landscape){#hl-pulsik-tour.is-pulsik-solo .pt-host{grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden}#hl-pulsik-tour.is-pulsik-solo .pt-host .pt-transcript{align-self:center;max-height:min(38dvh,100%)}}
 `;document.head.append(subtitleStyle);
 transcript.setAttribute('tabindex','0');transcript.setAttribute('aria-label','Субтитры рассказа Пульсика');
 function cancelSubtitle(){if(subtitleRaf)cancelAnimationFrame(subtitleRaf);subtitleRaf=0;if(subtitleCaret)subtitleCaret.classList.remove('is-caret')}
-function finishSubtitle(){cancelSubtitle();if(!subtitleText)return;const pos=transcript.scrollTop;transcript.classList.remove('quote-type');transcript.textContent=subtitleText;transcript.scrollTop=pos;queueSubtitleFit();subtitleCount=subtitleChars.length;subtitleCaret=null}
+function finishSubtitle(){cancelSubtitle();if(!subtitleText)return;if(transcript.classList.contains('quote-type')&&subtitleChars.length){for(let i=subtitleCount;i<subtitleChars.length;i++)subtitleChars[i].classList.add('is-written');subtitleCount=subtitleChars.length;subtitleCaret=null;return}if(transcript.textContent!==subtitleText)transcript.textContent=subtitleText;subtitleCount=subtitleChars.length;subtitleCaret=null}
 function prepareSubtitle(text,animate){cancelSubtitle();subtitleText=text;subtitleChars=[];subtitleSchedule=[];subtitleCount=0;subtitleCaret=null;subtitleFollow=true;transcript.scrollTop=0;transcript.classList.remove('quote-type');if(!animate||reduceMotion.matches){transcript.textContent=text;return}const sr=document.createElement('span');sr.className='quote-sr';sr.textContent=text;const visual=document.createElement('span');visual.setAttribute('aria-hidden','true');let elapsed=180;for(const [i,c] of Array.from(text).entries()){const span=document.createElement('span');span.className='quote-char';span.textContent=c;visual.append(span);subtitleChars.push(span);subtitleSchedule.push(elapsed);elapsed+=c===' '?17:26+(i*17%19);if(/[.!?…]/.test(c))elapsed+=160;else if(/[,;:—–]/.test(c))elapsed+=70}subtitleDuration=elapsed;const scale=subtitleDuration/Math.max(1,elapsed);subtitleSchedule=subtitleSchedule.map(t=>t*scale);transcript.replaceChildren(sr,visual);transcript.classList.add('quote-type')}
 function fitSubtitle(){if(!dialog.open)return;transcript.style.removeProperty('font-size');if(!dialog.classList.contains('is-pulsik-solo')||window.innerWidth<=720)return;let size=parseFloat(getComputedStyle(transcript).fontSize);if(!Number.isFinite(size))return;const minimum=Math.min(size,18);for(let n=0;n<32&&transcript.clientHeight>0&&transcript.scrollHeight>transcript.clientHeight+1&&size>minimum;n++){size=Math.max(minimum,size-1);transcript.style.fontSize=size+'px'}}
 let fitRaf=0;function queueSubtitleFit(){if(fitRaf)cancelAnimationFrame(fitRaf);fitRaf=requestAnimationFrame(()=>{fitRaf=0;fitSubtitle()})}
