@@ -1,0 +1,33 @@
+name: Generate consistent Pulsik voice
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pulsik-voice.yml'
+      - 'scripts/generate_pulsik.py'
+      - 'assets/editorial/pulsik-tour-data.js'
+permissions:
+  contents: write
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy soundfile omegaconf
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - run: python scripts/generate_pulsik.py
+      - name: Commit verified voice recordings
+        run: |
+          test "$(find assets/audio/pulsik -name '*.mp3' | wc -l)" -eq 57
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/audio/pulsik
+          git diff --cached --quiet || git commit -m "Generate 57 consistent Pulsik voice recordings"
+          git push
