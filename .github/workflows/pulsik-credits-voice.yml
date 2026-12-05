@@ -27,12 +27,12 @@ jobs:
         run: |
           python -m py_compile scripts/generate_pulsik_credits_midi.py
           python scripts/generate_pulsik_credits_midi.py
-          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 assets/audio/pulsik-credits-midi.mp3
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 assets/audio/pulsik-credits-midi-v2.mp3
       - name: Publish new recording
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/audio/pulsik-credits-midi.mp3
+          git add assets/audio/pulsik-credits-midi-v2.mp3
           if ! git diff --cached --quiet; then
             git commit -m "Generate Pulsik vocal performance from supplied MIDI"
             git pull --rebase origin main
