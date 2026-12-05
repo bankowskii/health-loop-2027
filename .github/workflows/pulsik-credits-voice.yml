@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/pulsik-credits-voice.yml'
+      - 'scripts/generate_pulsik_credits_v2.py'
 permissions:
   contents: write
 jobs:
@@ -17,104 +18,22 @@ jobs:
           python-version: '3.11'
       - run: |
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install numpy soundfile omegaconf
+          python -m pip install numpy soundfile omegaconf cython
+          python -m pip install pyworld
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg
-      - name: Synthesize original vocal fanfare
+      - name: Generate smooth sung Xenia voice and backing track
         run: |
-          python - <<'PY'
-          import math, pathlib, tempfile, subprocess
-          import numpy as np
-          import soundfile as sf
-          import torch
-          rate = 48000
-          torch.set_num_threads(4)
-          with tempfile.TemporaryDirectory() as tmp:
-              work = pathlib.Path(tmp)
-              model_path = work / "v5_6_ru.pt"
-              torch.hub.download_url_to_file("https://models.silero.ai/models/tts/ru/v5_6_ru.pt", str(model_path))
-              model = torch.package.PackageImporter(str(model_path)).load_pickle("tts_models", "model")
-              model.to(torch.device("cpu"))
-              samples = []
-              for i, syllable in enumerate(("Ля!", "Пам!", "Та!")):
-                  with torch.inference_mode():
-                      wave = model.apply_tts(text=syllable, speaker="xenia", sample_rate=rate, put_accent=True, put_yo=True)
-                  wave = wave.detach().cpu().numpy().reshape(-1).astype(np.float32)
-                  audible = np.flatnonzero(np.abs(wave) > max(.005, np.max(np.abs(wave)) * .045))
-                  if len(audible):
-                      wave = wave[max(0, audible[0]-960):min(len(wave), audible[-1]+961)]
-                  if len(wave) < rate * .07:
-                      raise RuntimeError("Voice sample too short")
-                  # Estimate the fundamental in the most energetic voiced 60 ms window.
-                  frame_len = int(rate*.06)
-                  starts = range(0, max(1,len(wave)-frame_len+1), 480)
-                  start = max(starts, key=lambda a: float(np.mean(wave[a:a+frame_len]**2)))
-                  x = wave[start:start+frame_len].astype(float)
-                  x -= np.mean(x)
-                  ac = np.correlate(x,x,mode="full")[len(x)-1:]
-                  lo, hi = int(rate/420), min(len(ac)-1,int(rate/125))
-                  peaks = [k for k in range(lo+1,hi) if ac[k]>=ac[k-1] and ac[k]>ac[k+1]]
-                  peak = max(peaks,key=lambda k: ac[k],default=lo+int((hi-lo)/2))
-                  f0 = rate/peak
-                  source = work / f"syllable-{i}.wav"
-                  sf.write(source,wave,rate)
-                  samples.append((source, len(wave)/rate, f0))
-              # Original tune: a playful, asymmetric motif, not a quotation of an existing score.
-              notes = [(64,1),(67,.75),(69,.75),(65,1.5),(None,.35),(62,.75),(65,.75),(71,1),(69,1.5),(None,.4),(67,.75),(64,.75),(72,1.25),(69,.75),(65,1.5),(None,.4),(63,.75),(67,1),(70,.75),(72,1.5),(None,.35),(69,.75),(65,.75),(67,1),(64,1.5),(None,.35),(62,.75),(67,.75),(69,1),(65,.75),(72,1.8),(67,2.4)]
-              unit = 24.1 / sum(d for _,d in notes)
-              segments = []
-              for i,(note,beats) in enumerate(notes):
-                  count = round(rate * beats * unit)
-                  if note is None:
-                      segments.append(np.zeros(count,dtype=np.float32))
-                      continue
-                  src, length, f0 = samples[i%len(samples)]
-                  frequency = 440 * 2**((note-69)/12)
-                  ratio = frequency/f0
-                  ratio = max(.65,min(2.7,ratio))
-                  desired = max(.09,count/rate-.025)
-                  tempo = length/ratio/desired
-                  filters = [f"asetrate={round(rate*ratio)}",f"aresample={rate}"]
-                  while tempo < .5:
-                      filters.append("atempo=0.5")
-                      tempo /= .5
-                  while tempo > 2:
-                      filters.append("atempo=2.0")
-                      tempo /= 2
-                  filters.extend([f"atempo={tempo:.6f}","highpass=f=90"])
-                  out = work/"note.wav"
-                  subprocess.run(["ffmpeg","-v","error","-y","-i",str(src),"-af",",".join(filters),"-ar",str(rate),str(out)],check=True)
-                  y,_=sf.read(out,dtype="float32")
-                  y=y.reshape(-1)
-                  if len(y)>count:
-                      y=y[:count]
-                  if len(y):
-                      y=y/max(.06,float(np.max(np.abs(y))))*.48
-                      fade=min(len(y)//2,int(rate*.025))
-                      if fade:
-                          y[:fade]*=np.linspace(0,1,fade)
-                          y[-fade:]*=np.linspace(1,0,fade)
-                  segments.append(np.pad(y,(0,max(0,count-len(y))))[:count])
-              song=np.concatenate(segments)
-              # A little space around the solo voice, without accompaniment.
-              echo=int(rate*.095)
-              mixed=song.copy()
-              mixed[echo:]+=song[:-echo]*.12
-              wav=work/"credits.wav"
-              sf.write(wav,mixed,rate)
-              target=pathlib.Path("assets/audio/pulsik-credits.mp3")
-              target.parent.mkdir(parents=True,exist_ok=True)
-              subprocess.run(["ffmpeg","-v","error","-y","-i",str(wav),"-af","loudnorm=I=-17:TP=-1.5:LRA=7","-ar",str(rate),"-ac","1","-c:a","libmp3lame","-b:a","96k",str(target)],check=True)
-              assert target.stat().st_size>50000
-              print("Generated",target, len(song)/rate, "seconds")
-          PY
-      - name: Publish original voice recording
+          python -m py_compile scripts/generate_pulsik_credits_v2.py
+          python scripts/generate_pulsik_credits_v2.py
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 assets/audio/pulsik-credits-v2.mp3
+      - name: Publish new recording
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/audio/pulsik-credits.mp3
+          git add assets/audio/pulsik-credits-v2.mp3
           if ! git diff --cached --quiet; then
-            git commit -m "Generate original Pulsik credits vocal fanfare"
+            git commit -m "Generate smooth original Pulsik credits song"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
